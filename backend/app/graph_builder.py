@@ -32,6 +32,31 @@ def calculate_overload_associations(graph: nx.DiGraph) -> Dict[int, int]:
     }
 
 
+def calculate_prerequisite_priorities(graph: nx.DiGraph) -> Dict[int, int]:
+    """Count unfinished tasks that each task unblocks through its prerequisite chain."""
+    if not nx.is_directed_acyclic_graph(graph):
+        raise ValueError("Cannot calculate prerequisite priority for a cyclic dependency graph.")
+
+    priorities = {task_id: 0 for task_id in graph.nodes}
+    for dependent_id in graph.nodes:
+        if graph.nodes[dependent_id].get("status") == "completed":
+            continue
+
+        pending = list(graph.successors(dependent_id))
+        visited: Set[int] = set()
+        while pending:
+            prerequisite_id = pending.pop()
+            if prerequisite_id in visited:
+                continue
+            visited.add(prerequisite_id)
+            if graph.nodes[prerequisite_id].get("status") == "completed":
+                continue
+            priorities[prerequisite_id] += 1
+            pending.extend(graph.successors(prerequisite_id))
+
+    return priorities
+
+
 def build_dependency_graph(session: Session, student_id: int) -> nx.DiGraph:
     graph = nx.DiGraph()
     tasks = session.query(Task).filter(Task.student_id == student_id).all()
@@ -70,12 +95,14 @@ def build_dependency_graph(session: Session, student_id: int) -> nx.DiGraph:
 
 def export_graph_for_frontend(graph: nx.DiGraph) -> Dict[str, Any]:
     overload_associations = calculate_overload_associations(graph)
+    prerequisite_priorities = calculate_prerequisite_priorities(graph)
     now = datetime.now(timezone.utc)
     nodes = []
     for node_id, attributes in graph.nodes(data=True):
         score = calculate_sor_score(
             importance=attributes["importance"],
             overload_association=overload_associations[node_id],
+            prerequisite_priority=prerequisite_priorities[node_id],
             deadline=attributes["deadline"],
             mood=attributes["mood"],
             now=now,
@@ -85,9 +112,11 @@ def export_graph_for_frontend(graph: nx.DiGraph) -> Dict[str, Any]:
                 "id": node_id,
                 **attributes,
                 "structural_impact": score["sor_components"]["structural_impact"],
+                "prerequisite_priority": prerequisite_priorities[node_id],
                 **score,
             }
         )
+    nodes.sort(key=lambda node: (-node["prerequisite_priority"], node["id"]))
 
     return {
         "nodes": nodes,

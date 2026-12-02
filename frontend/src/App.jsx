@@ -30,6 +30,28 @@ function persist(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
 }
 
+function hasDependencyCycle(tasks) {
+  const tasksById = new Map(tasks.map(task => [task.id, task]));
+  const visiting = new Set();
+  const visited = new Set();
+
+  const visit = taskId => {
+    if (visiting.has(taskId)) return true;
+    if (visited.has(taskId)) return false;
+
+    visiting.add(taskId);
+    const task = tasksById.get(taskId);
+    for (const prerequisiteId of task?.dependsOn || []) {
+      if (tasksById.has(prerequisiteId) && visit(prerequisiteId)) return true;
+    }
+    visiting.delete(taskId);
+    visited.add(taskId);
+    return false;
+  };
+
+  return tasks.some(task => visit(task.id));
+}
+
 function Brand() {
   return <div className="brand-lockup"><span className="mascot"><i/><i/></span><span>TIM</span></div>;
 }
@@ -102,14 +124,22 @@ function MoodLogger({ onLog }) {
 }
 
 function GraphCanvas({ tasks, onSelect, fullscreen=false }) {
-  const nodes = fullscreen ? tasks : tasks.slice(0,8);
+  const visibleTasks = fullscreen ? tasks : tasks.slice(0,8);
+  const prerequisitePriority = task => visibleTasks.filter(
+    dependent => dependent.status !== "Done" && (dependent.dependsOn || []).includes(task.id)
+  ).length;
+  const nodes = [...visibleTasks].sort(
+    (a,b) => prerequisitePriority(b) - prerequisitePriority(a)
+  );
   const positions = nodes.map((t,i)=>({x: 12 + (i%3)*37, y: 20 + Math.floor(i/3)*30}));
   return <div className={`graph-canvas ${fullscreen?"large":""}`}>
     <svg className="graph-lines" viewBox="0 0 100 100" preserveAspectRatio="none">
       {nodes.map((task,i)=>(task.dependsOn||[]).map(dep=>{const j=nodes.findIndex(n=>n.id===dep);if(j<0)return null;return <line key={`${task.id}-${dep}`} x1={`${positions[j].x+7}%`} y1={`${positions[j].y+4}%`} x2={`${positions[i].x+7}%`} y2={`${positions[i].y+4}%`} stroke="#b66a35" strokeWidth="0.35" strokeDasharray="1.2 1.1"/>;}))}
-      {nodes.slice(1).map((t,i)=><line key={`link-${t.id}`} x1={`${positions[i].x+7}%`} y1={`${positions[i].y+4}%`} x2={`${positions[i+1].x+7}%`} y2={`${positions[i+1].y+4}%`} stroke="#d8a06b" strokeWidth=".25"/>)}
     </svg>
-    {nodes.map((task,i)=><button key={task.id} className={`graph-node node-${task.status.toLowerCase().replace(" ","-")}`} style={{left:`${positions[i].x}%`,top:`${positions[i].y}%`}} onClick={()=>onSelect(task)}><span className="node-dot"/><strong>{task.title}</strong><small>{task.status}</small></button>)}
+    {nodes.map((task,i)=>{
+      const priority = prerequisitePriority(task);
+      return <button key={task.id} className={`graph-node node-${task.status.toLowerCase().replace(" ","-")} ${priority ? "is-prerequisite" : ""}`} style={{left:`${positions[i].x}%`,top:`${positions[i].y}%`}} onClick={()=>onSelect(task)}><span className="node-dot"/><strong>{task.title}</strong><small>{task.status}</small>{priority > 0 && <span className="prerequisite-indicator">Unblocks {priority}</span>}</button>;
+    })}
     {!nodes.length && <div className="empty-state">Add tasks to build your dependency graph.</div>}
   </div>;
 }
@@ -148,22 +178,22 @@ function Journal({moodsLog}) {
 function TaskModal({ task, tasks, onClose, onSave }) {
   const [form, setForm] = useState(
     task
-      ? { dependsOn: [], dependencyNote: "", ...task }
-      : { title: "", subject: "", deadline: "", type: "Design / Spec", priority: "Medium", status: "Backlog", description: "", dependsOn: [], dependencyNote: "" }
+      ? { dependsOn: [], dependencyNote: "", ...task, prerequisiteFor: tasks.filter(t => (t.dependsOn || []).includes(task.id)).map(t => t.id) }
+      : { title: "", subject: "", deadline: "", type: "Design / Spec", priority: "Medium", status: "Backlog", description: "", dependsOn: [], prerequisiteFor: [], dependencyNote: "" }
   );
   const [showDepSection, setShowDepSection] = useState(
-    Boolean((task?.dependsOn && task.dependsOn.length > 0) || task?.dependencyNote)
+    Boolean((task?.dependsOn && task.dependsOn.length > 0) || task?.dependencyNote || tasks.some(t => (t.dependsOn || []).includes(task?.id)))
   );
 
   const update = (k, v) => setForm(f => ({ ...f, [k]: v }));
 
-  const toggleDependency = (depId) => {
+  const toggleRelation = (field, taskId) => {
     setForm(f => {
-      const current = f.dependsOn || [];
-      const next = current.includes(depId)
-        ? current.filter(id => id !== depId)
-        : [...current, depId];
-      return { ...f, dependsOn: next };
+      const current = f[field] || [];
+      const next = current.includes(taskId)
+        ? current.filter(id => id !== taskId)
+        : [...current, taskId];
+      return { ...f, [field]: next };
     });
   };
 
@@ -200,7 +230,7 @@ function TaskModal({ task, tasks, onClose, onSave }) {
           <div className="dep-body">
             {availableTasks.length > 0 && (
               <div className="dep-list-wrap">
-                <span className="eyebrow">Depends on existing tasks</span>
+                <span className="eyebrow">Prerequisites for this task</span>
                 <div className="dep-chips">
                   {availableTasks.map(t => {
                     const checked = (form.dependsOn || []).includes(t.id);
@@ -209,7 +239,31 @@ function TaskModal({ task, tasks, onClose, onSave }) {
                         type="button"
                         key={t.id}
                         className={`dep-chip ${checked ? "selected" : ""}`}
-                        onClick={() => toggleDependency(t.id)}
+                        onClick={() => toggleRelation("dependsOn", t.id)}
+                        aria-pressed={checked}
+                      >
+                        <GitBranch size={13} />
+                        <span>{t.title}</span>
+                        {checked && <Check size={13} />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+            {availableTasks.length > 0 && (
+              <div className="dep-list-wrap dependent-task-list">
+                <span className="eyebrow">Make this task a prerequisite for</span>
+                <div className="dep-chips">
+                  {availableTasks.map(t => {
+                    const checked = (form.prerequisiteFor || []).includes(t.id);
+                    return (
+                      <button
+                        type="button"
+                        key={t.id}
+                        className={`dep-chip ${checked ? "selected" : ""}`}
+                        onClick={() => toggleRelation("prerequisiteFor", t.id)}
+                        aria-pressed={checked}
                       >
                         <GitBranch size={13} />
                         <span>{t.title}</span>
@@ -241,6 +295,7 @@ function TaskModal({ task, tasks, onClose, onSave }) {
 function TaskDetail({ task, tasks, onClose, onEdit, onStatus }) {
   if (!task) return null;
   const linkedDeps = (tasks || []).filter(t => (task.dependsOn || []).includes(t.id));
+  const dependentTasks = (tasks || []).filter(t => (t.dependsOn || []).includes(task.id));
   return <div className="modal-backdrop" onMouseDown={e => e.target === e.currentTarget && onClose()}>
     <section className="detail-card">
       <div className="modal-head"><div><span className="eyebrow">Task detail &amp; inspection</span><h2>{task.title}</h2></div><button className="icon-plain" onClick={onClose}><X /></button></div>
@@ -251,12 +306,17 @@ function TaskDetail({ task, tasks, onClose, onEdit, onStatus }) {
         <div><small>Priority</small><strong>{task.priority}</strong></div>
         <div><small>Status</small><select value={task.status} onChange={e => onStatus(task.id, e.target.value)}><option>Backlog</option><option>Pending</option><option>In Progress</option><option>Done</option></select></div>
       </div>
-      {(linkedDeps.length > 0 || task.dependencyNote) && (
+      {(linkedDeps.length > 0 || dependentTasks.length > 0 || task.dependencyNote) && (
         <div className="detail-description">
-          <small>Dependencies</small>
+          <small>Prerequisites &amp; dependents</small>
           {linkedDeps.length > 0 && (
             <div className="dep-chips" style={{ marginTop: 6 }}>
-              {linkedDeps.map(d => <span key={d.id} className="tag"><GitBranch size={12} style={{ marginRight: 4 }} />{d.title}</span>)}
+              {linkedDeps.map(d => <span key={d.id} className="tag"><GitBranch size={12} style={{ marginRight: 4 }} />Prerequisite: {d.title}</span>)}
+            </div>
+          )}
+          {dependentTasks.length > 0 && (
+            <div className="dep-chips" style={{ marginTop: 6 }}>
+              {dependentTasks.map(d => <span key={d.id} className="tag"><GitBranch size={12} style={{ marginRight: 4 }} />Required by: {d.title}</span>)}
             </div>
           )}
           {task.dependencyNote && <p style={{ marginTop: 6 }}>{task.dependencyNote}</p>}
@@ -313,9 +373,32 @@ export default function App() {
   const filtered=useMemo(()=>tasks.filter(t=>`${t.title} ${t.subject} ${t.type}`.toLowerCase().includes(query.toLowerCase())),[tasks,query]);
   const saveTasks=next=>{setTasks(next);persist("tim_tasks",next);};
   const navigate=p=>{setPage(p);setSnapshot(null);};
-  const saveTask=task=>{const next=task.id&&tasks.some(t=>t.id===task.id)?tasks.map(t=>t.id===task.id?task:t):[...tasks,task];saveTasks(next);setEditing(undefined);notify(task.id&&tasks.some(t=>t.id===task.id)?"Task updated.":"Task created.");};
-  const status=(id,value)=>saveTasks(tasks.map(t=>t.id===id?{...t,status:value}:t));
-  const remove=id=>{if(window.confirm("Delete this task?")){saveTasks(tasks.filter(t=>t.id!==id));notify("Task deleted.");}};
+  const saveTask=task=>{
+    const {prerequisiteFor=[],...savedTask}=task;
+    const isUpdate=tasks.some(t=>t.id===savedTask.id);
+    const next=tasks.map(existing=>{
+      if(existing.id===savedTask.id)return {...savedTask,dependsOn:savedTask.dependsOn||[]};
+      const dependsOn=(existing.dependsOn||[]).filter(id=>id!==savedTask.id);
+      if(prerequisiteFor.includes(existing.id))dependsOn.push(savedTask.id);
+      return {...existing,dependsOn};
+    });
+    if(!isUpdate)next.push({...savedTask,dependsOn:savedTask.dependsOn||[]});
+    if(hasDependencyCycle(next)){notify("Prerequisites cannot form a dependency cycle.");return false;}
+    const taskById=new Map(next.map(item=>[item.id,item]));
+    const savedTaskHasUnfinishedPrerequisite=savedTask.status==="Done"&&(savedTask.dependsOn||[]).some(id=>taskById.get(id)?.status!=="Done");
+    const completedDependent=next.find(item=>item.status==="Done"&&(item.dependsOn||[]).includes(savedTask.id)&&savedTask.status!=="Done");
+    if(savedTaskHasUnfinishedPrerequisite||completedDependent){notify("Complete a task's prerequisites before marking it done.");return false;}
+    saveTasks(next);setEditing(undefined);notify(isUpdate?"Task updated.":"Task created.");return true;
+  };
+  const status=(id,value)=>{
+    const task=tasks.find(item=>item.id===id);
+    if(value==="Done"){
+      const prerequisites=(task?.dependsOn||[]).map(depId=>tasks.find(item=>item.id===depId)).filter(item=>item&&item.status!=="Done");
+      if(prerequisites.length){notify(`Complete prerequisite${prerequisites.length===1?"":"s"} first: ${prerequisites.map(item=>item.title).join(", ")}.`);return;}
+    }
+    saveTasks(tasks.map(t=>t.id===id?{...t,status:value}:t));
+  };
+  const remove=id=>{if(window.confirm("Delete this task?")){saveTasks(tasks.filter(t=>t.id!==id).map(t=>({...t,dependsOn:(t.dependsOn||[]).filter(depId=>depId!==id)})));notify("Task deleted.");}};
   const logMood=log=>{const next=[...moodsLog,log];setMoodsLog(next);persist("tim_moods",next);notify("Mood logged.");};
   const updateUser=next=>{setUser(next);persist("tim_user",next);};
   const updateSnapshots=fn=>setSnapshots(current=>{const next=typeof fn==="function"?fn(current):fn;persist("tim_snapshots",next);return next;});

@@ -22,7 +22,10 @@ import networkx as nx
 from backend.app.models import Base, Task, TaskType
 from backend.app.main import app
 from backend.app.database import get_session
-from backend.app.graph_builder import calculate_overload_associations
+from backend.app.graph_builder import (
+    calculate_overload_associations,
+    calculate_prerequisite_priorities,
+)
 from backend.app.sor_scoring import calculate_sor_score
 
 # StaticPool keeps the SAME in-memory SQLite connection alive across
@@ -98,6 +101,12 @@ def test_get_dependency_graph_endpoint():
         assert node["structural_impact"] == {"High": 3, "Med": 2, "Low": 1}[
             node["importance"]
         ]
+        assert node["prerequisite_priority"] == node["sor_components"][
+            "prerequisite_priority"
+        ]
+    assert [node["prerequisite_priority"] for node in data["nodes"]] == sorted(
+        (node["prerequisite_priority"] for node in data["nodes"]), reverse=True
+    )
     assert any(
         node_titles[edge["source"]] == "Assignment 2"
         and node_titles[edge["target"]] == "Read Ch.5"
@@ -124,10 +133,26 @@ def test_sor_score_combines_structural_impact_overload_deadline_and_mood():
         "sor_components": {
             "structural_impact": 2,
             "overload_association": 2,
+            "prerequisite_priority": 0,
             "deadline_pressure": 2.5,
             "feasibility_relief": 4,
         },
     }
+
+
+def test_sor_score_prioritizes_tasks_that_unblock_dependents():
+    now = datetime(2026, 11, 4)
+    score = calculate_sor_score(
+        importance="Med",
+        overload_association=0,
+        prerequisite_priority=2,
+        deadline=now + timedelta(days=1),
+        mood="good",
+        now=now,
+    )
+
+    assert score["sor_score"] == 2.5
+    assert score["sor_components"]["prerequisite_priority"] == 2
 
 
 def test_sor_score_rejects_missing_required_inputs():
@@ -184,6 +209,21 @@ def test_completed_prerequisite_reduces_downstream_overload():
 
     graph.nodes[1]["status"] = "completed"
     assert calculate_overload_associations(graph) == {1: 0, 2: 0, 3: 1}
+
+
+def test_prerequisite_priority_counts_unfinished_dependents_in_chain():
+    graph = nx.DiGraph()
+    graph.add_nodes_from([
+        (1, {"status": "pending"}),
+        (2, {"status": "pending"}),
+        (3, {"status": "pending"}),
+    ])
+    graph.add_edges_from([(2, 1), (3, 2)])
+
+    assert calculate_prerequisite_priorities(graph) == {1: 2, 2: 1, 3: 0}
+
+    graph.nodes[2]["status"] = "completed"
+    assert calculate_prerequisite_priorities(graph) == {1: 0, 2: 0, 3: 0}
 
 
 def test_overload_rejects_cyclic_dependencies():

@@ -649,11 +649,24 @@ td:first-child {
   display: grid;
   gap: 5px;
 }
+.graph-node.is-prerequisite {
+  border-color: #b66a35;
+  box-shadow: 0 5px 16px #b66a3530;
+}
 .graph-node strong {
   font-size: 12px;
 }
 .graph-node small {
   color: #9b8172;
+}
+.prerequisite-indicator {
+  width: fit-content;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: #fff0dc;
+  color: #a9510d;
+  font-size: 10px;
+  font-weight: 700;
 }
 .node-dot {
   width: 9px;
@@ -880,6 +893,9 @@ td:first-child {
 .dep-list-wrap {
   display: grid;
   gap: 8px;
+}
+.dependent-task-list {
+  margin-top: 14px;
 }
 .dep-chips {
   display: flex;
