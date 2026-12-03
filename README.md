@@ -51,3 +51,57 @@ or mark the task as a prerequisite for existing work. Prerequisite links appear
 in the dependency graph; tasks that unblock unfinished work are highlighted and
 receive a higher SOR score. A task cannot be marked done until its prerequisites
 are complete, and dependency cycles are rejected.
+
+
+
+# TIM — Task & Intent Management (Frontend)
+
+TIM is a task and dependency management web application designed to help users organize workloads, map task interdependencies, and track daily mood and energy levels in a single workspace.
+
+---
+
+## Frontend Progress & Implemented Features
+
+### 1. Core Workspace & Navigation
+- **Streamlined Navigation Architecture:** Designed a persistent sidebar layout for core views (**Dashboard**, **Journal**, **Settings**) alongside a dedicated **Profile** card in the account footer to eliminate duplicate navigation clutter.
+- **Topbar Controls:** Implemented real-time task search filtering across titles, subjects, and task types, paired with quick-access notification and settings icon controls in the top-right header.
+- **Responsive Layout:** Built adaptive CSS Grid and Flexbox layouts supporting desktop, tablet, and mobile viewports.
+
+### 2. Task Management & Custom Dependencies
+- **Full CRUD Task Workflow:** Users can create, edit, delete, inspect, and update task statuses (`Backlog`, `Pending`, `In Progress`, `Done`) directly from the dashboard table or task detail modal.
+- **Optional Task Dependency Builder:** Added an expandable dependency section inside the Add/Edit Task modal allowing users to:
+  - Link prerequisite tasks from their existing task list (`dependsOn`).
+  - Define custom dependency relationships or blocker notes (`dependencyNote`).
+  - View linked prerequisites and dependency notes inside the Task Detail inspection modal.
+
+### 3. Interactive Dependency Graph & Snapshots
+- **Dashboard Graph Preview:** Displays an interactive visual preview of connected tasks with status indicators and SVG dependency lines.
+- **Full Graph View:** Activated directly from the dashboard's **"View full graph"** button, providing an expanded canvas with status legends, node inspection, and print/export support.
+- **Historical Graph Snapshots:** Users can save point-in-time snapshots of their task dependency graph from the **Profile** screen and view them in a read-only **Snapshot Viewer**.
+
+### 4. Daily Check-Ins, Mood Logging & Journal
+- **Dashboard Quick Mood Logger:** Allows users to log their current mental/energy state (`Focused / Good`, `High Energy`, `Neutral`, `Fatigued`, `Overwhelmed`) with timestamped reflection notes.
+- **Dedicated Journal & Reflection View:** Features a 1–5 rating tracker for **Mood**, **Stress**, and **Energy**, quick-fill diary templates, and persistent reflection entries.
+
+### 5. User Profile, Settings & Local Persistence
+- **Account & Preferences Management:** Users can update profile details (name, email, workspace handle), toggle notification/reminder preferences, and manage active sessions.
+- **Client-Side State Persistence:** Integrated `localStorage` synchronization for tasks, mood logs, journal entries, graph snapshots, and authentication state so data persists across page reloads during prototyping.
+- **Prototype Authentication UI:** Built a split-screen Sign In / Sign Up flow ready for backend authentication integration.
+
+---
+
+## Tech Stack
+- **Framework:** React (Hooks: `useState`, `useMemo`)
+- **Icons:** `lucide-react`
+- **Styling:** Custom CSS (`DM Sans` & `Space Grotesk` typography, CSS variables, responsive grid/flexbox)
+- **Storage:** Browser `localStorage` (Prototype persistence layer)
+
+---
+
+## Project Structure
+```text
+├── index.html          # Entry HTML document
+└── src/
+    ├── main.jsx        # React DOM root mount
+    ├── App.jsx         # Core application views, modals, state & routing
+    └── styles.css      # Complete styling, themes, and responsive rules
