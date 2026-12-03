@@ -51,6 +51,7 @@ def calculate_sor_score(
     *,
     importance: str,
     overload_association: int,
+    prerequisite_priority: int = 0,
     deadline: datetime,
     mood: str,
     now: datetime,
@@ -70,16 +71,26 @@ def calculate_sor_score(
     if overload_association < 0:
         raise ValueError("Overload association cannot be negative.")
 
+    if not isinstance(prerequisite_priority, int) or prerequisite_priority < 0:
+        raise ValueError("Prerequisite priority must be a non-negative integer.")
+
     deadline_score = _deadline_pressure(deadline, now)
     mood_relief = MOOD_RELIEF[mood_label]
     structural_score = _structural_impact_value(importance)
-    score = structural_score + overload_association + deadline_score - mood_relief
+    score = (
+        structural_score
+        + overload_association
+        + prerequisite_priority
+        + deadline_score
+        - mood_relief
+    )
 
     return {
         "sor_score": round(score, 2),
         "sor_components": {
             "structural_impact": structural_score,
             "overload_association": overload_association,
+            "prerequisite_priority": prerequisite_priority,
             "deadline_pressure": deadline_score,
             "feasibility_relief": mood_relief,
         },
