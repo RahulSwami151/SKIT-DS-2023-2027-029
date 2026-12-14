@@ -115,7 +115,7 @@ def test_get_dependency_graph_endpoint():
     assert reading["sor_score"] is not None
     assert reading["sor_components"]["structural_impact"] == 3
     assert reading["sor_components"]["overload_association"] == 0
-    assert reading["sor_components"]["feasibility_relief"] == 4
+    assert reading["sor_components"]["feasibility_relief"] == 2
 
 
 def test_sor_score_combines_structural_impact_overload_deadline_and_mood():
@@ -129,15 +129,32 @@ def test_sor_score_combines_structural_impact_overload_deadline_and_mood():
     )
 
     assert score == {
-        "sor_score": 2.5,
+        "sor_score": 4.5,
         "sor_components": {
             "structural_impact": 2,
             "overload_association": 2,
             "prerequisite_priority": 0,
             "deadline_pressure": 2.5,
-            "feasibility_relief": 4,
+            "feasibility_relief": 2,
         },
     }
+
+
+def test_sor_score_is_higher_for_good_mood_than_overwhelmed():
+    now = datetime(2026, 11, 4)
+    common_inputs = {
+        "importance": "Med",
+        "overload_association": 2,
+        "deadline": now + timedelta(days=1),
+        "now": now,
+    }
+
+    good_mood_score = calculate_sor_score(**common_inputs, mood="good")["sor_score"]
+    overwhelmed_score = calculate_sor_score(
+        **common_inputs, mood="overwhelmed"
+    )["sor_score"]
+
+    assert good_mood_score > overwhelmed_score
 
 
 def test_sor_score_prioritizes_tasks_that_unblock_dependents():
@@ -151,7 +168,7 @@ def test_sor_score_prioritizes_tasks_that_unblock_dependents():
         now=now,
     )
 
-    assert score["sor_score"] == 2.5
+    assert score["sor_score"] == 4.5
     assert score["sor_components"]["prerequisite_priority"] == 2
 
 

@@ -23,7 +23,7 @@ The score uses three task inputs and two dependency-derived factors:
 - `D(v)`: deadline pressure, 5 when due/overdue, and otherwise
   `5 / (1 + days remaining)`, capped at 5.
 - `P(v)`: mood-based feasibility relief subtracted from the score. Mood labels map
-  to `high energy=5`, `good=4`, `neutral=3`, `fatigued=2`, and `overwhelmed=1`.
+  to `high energy=1`, `good=2`, `neutral=3`, `fatigued=4`, and `overwhelmed=5`.
   Structural impact, overload, deadline, and mood are all required; missing or
   unsupported values and cyclic dependency graphs are reported as API validation
   errors.
