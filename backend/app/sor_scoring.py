@@ -4,11 +4,11 @@ from datetime import datetime, timezone
 from typing import Any, Dict
 
 MOOD_RELIEF = {
-    "high energy": 5,
-    "good": 4,
+    "high energy": 1,
+    "good": 2,
     "neutral": 3,
-    "fatigued": 2,
-    "overwhelmed": 1,
+    "fatigued": 4,
+    "overwhelmed": 5,
 }
 
 importances = {
