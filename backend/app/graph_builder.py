@@ -125,3 +125,22 @@ def export_graph_for_frontend(graph: nx.DiGraph) -> Dict[str, Any]:
             for source, target, attributes in graph.edges(data=True)
         ],
     }
+def build_task_recommendations(session: Session, student_id: int) -> Dict[str, Any]:
+    graph = build_dependency_graph(session, student_id)
+    nodes = export_graph_for_frontend(graph)["nodes"]
+
+    eligible = [
+        node
+        for node in nodes
+        if node["status"] != "completed"
+        and all(
+            graph.nodes[prerequisite_id]["status"] == "completed"
+            for prerequisite_id in graph.successors(node["id"])
+        )
+    ]
+    eligible.sort(key=lambda node: (-node["sor_score"], node["id"]))
+
+    return {
+        "next_task": eligible[0] if eligible else None,
+        "recommendations": eligible,
+    }
