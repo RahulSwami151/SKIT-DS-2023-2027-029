@@ -19,7 +19,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 import networkx as nx
 
-from backend.app.models import Base, Task, TaskType
+from backend.app.models import Base, Task, TaskDependency, TaskType
 from backend.app.main import app
 from backend.app.database import get_session
 from backend.app.graph_builder import (
@@ -116,6 +116,64 @@ def test_get_dependency_graph_endpoint():
     assert reading["sor_components"]["structural_impact"] == 3
     assert reading["sor_components"]["overload_association"] == 0
     assert reading["sor_components"]["feasibility_relief"] == 2
+
+
+def test_recommendations_exclude_tasks_with_unfinished_prerequisites():
+    student_id = 91
+    session = TestSession()
+
+    prerequisite = Task(
+        student_id=student_id,
+        title="Prerequisite",
+        task_type=TaskType.READING,
+        deadline=datetime.utcnow() + timedelta(days=2),
+        status="pending",
+        importance="Med",
+        mood="good",
+    )
+    blocked = Task(
+        student_id=student_id,
+        title="Blocked task",
+        task_type=TaskType.ASSIGNMENT,
+        deadline=datetime.utcnow() + timedelta(days=1),
+        status="pending",
+        importance="High",
+        mood="good",
+    )
+    completed = Task(
+        student_id=student_id,
+        title="Completed task",
+        task_type=TaskType.OTHER,
+        deadline=datetime.utcnow() + timedelta(days=1),
+        status="completed",
+        importance="High",
+        mood="good",
+    )
+
+    session.add_all([prerequisite, blocked, completed])
+    session.commit()
+    prerequisite_id = prerequisite.id
+    blocked_id = blocked.id
+    completed_id = completed.id
+    session.add(
+        TaskDependency(
+            task_id=blocked_id,
+            prerequisite_task_id=prerequisite_id,
+        )
+    )
+    session.commit()
+    session.close()
+
+    response = client.get(f"/students/{student_id}/recommendations")
+
+    assert response.status_code == 200
+    data = response.json()
+    recommended_ids = [task["id"] for task in data["recommendations"]]
+
+    assert prerequisite_id in recommended_ids
+    assert blocked_id not in recommended_ids
+    assert completed_id not in recommended_ids
+    assert data["next_task"]["id"] == recommended_ids[0]
 
 
 def test_sor_score_combines_structural_impact_overload_deadline_and_mood():

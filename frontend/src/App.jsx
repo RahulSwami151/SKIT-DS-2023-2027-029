@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Activity, Bell, BookOpen, Check, CheckCircle2,
   Clock3, GitBranch, LayoutDashboard, LogOut, MoreHorizontal, Plus,
@@ -59,6 +59,7 @@ function Brand() {
 function Sidebar({ page, navigate, user }) {
   const links = [
     ["Dashboard", LayoutDashboard],
+    ["Recommendations", Sparkles],
     ["Journal", BookOpen],
     ["Settings", SlidersHorizontal]
   ];
@@ -352,6 +353,143 @@ function SnapshotViewer({snapshot,onBack,onSelect}) {
   return <div className="page-content"><button className="back-link" onClick={onBack}><ArrowLeft size={16}/> Back to profile</button><div className="welcome-row"><div><h2>{snapshot.name}</h2><p>Read-only historical dependency graph · {snapshot.date}</p></div><button className="btn btn-secondary" onClick={()=>window.print()}><Download size={15}/> Export</button></div><section className="panel full-graph-panel"><div className="graph-toolbar"><div><strong>Archived graph snapshot</strong><small>{snapshot.tasks.length} task nodes · Historical view</small></div><span className="version-tag">READ ONLY</span></div><GraphCanvas tasks={snapshot.tasks} onSelect={onSelect} fullscreen/></section><div className="notice">This is a historical snapshot. Changes made to current tasks will not affect this saved graph.</div></div>;
 }
 
+function RecommendationScreen() {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadRecommendations() {
+      setLoading(true);
+      setError("");
+
+      try {
+        const response = await fetch("/students/1/recommendations");
+        if (!response.ok) {
+          throw new Error(`Request failed (${response.status})`);
+        }
+
+        const result = await response.json();
+        if (!cancelled) setData(result);
+      } catch (requestError) {
+        if (!cancelled) setError(requestError.message);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+
+    loadRecommendations();
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshKey]);
+
+  const renderTask = (task, rank, featured = false) => (
+    <article
+      key={task.id}
+      className={`recommendation-card ${featured ? "featured" : ""}`}
+    >
+      <span className="recommendation-rank">{rank}</span>
+      <div className="recommendation-copy">
+        <div className="recommendation-labels">
+          <span className={`task-status status-${task.status}`}>
+            {task.status.replaceAll("_", " ")}
+          </span>
+          <span className="task-importance">{task.importance}</span>
+        </div>
+        <h3>{task.title}</h3>
+        <p>
+          {task.subject || "No subject"} · Due{" "}
+          {task.deadline
+            ? new Date(task.deadline).toLocaleDateString()
+            : "No deadline"}
+        </p>
+        <small>
+          {Object.entries(task.sor_components || {})
+            .map(([name, value]) => `${name.replaceAll("_", " ")}: ${value}`)
+            .join(" · ")}
+        </small>
+      </div>
+      <div className="recommendation-score">
+        <strong>{Number(task.sor_score).toFixed(2)}</strong>
+        <span>Priority score</span>
+      </div>
+    </article>
+  );
+
+  const nextTask = data?.next_task;
+  const remainingTasks = (data?.recommendations || []).filter(
+    task => task.id !== nextTask?.id
+  );
+
+  return (
+    <div className="page-content recommendation-page">
+      <header className="recommendation-header">
+        <div>
+          <span className="eyebrow">Workspace / Planning</span>
+          <h1>Recommendations</h1>
+          <p>Tasks ranked by score, with prerequisites taken into account.</p>
+        </div>
+        <button
+          className="btn btn-secondary refresh-button"
+          onClick={() => setRefreshKey(key => key + 1)}
+          disabled={loading}
+        >
+          Refresh
+        </button>
+      </header>
+
+      {loading && (
+        <div className="recommendation-message">Loading recommendations...</div>
+      )}
+
+      {!loading && error && (
+        <div className="recommendation-message" role="alert">
+          Could not load recommendations: {error}
+        </div>
+      )}
+
+      {!loading && !error && (
+        <>
+          <section className="next-task-section">
+            <SectionHeading
+              title="Next task to complete"
+              subtitle="The highest-scoring task you can work on now"
+            />
+            {nextTask ? (
+              renderTask(nextTask, 1, true)
+            ) : (
+              <div className="recommendation-message">
+                No tasks are currently ready to recommend.
+              </div>
+            )}
+          </section>
+
+          <section className="recommendation-list-section">
+            <SectionHeading
+              title="Recommended tasks"
+              subtitle={`${data?.recommendations?.length || 0} available tasks`}
+            />
+            <div className="recommendation-list">
+              {remainingTasks.map((task, index) =>
+                renderTask(task, index + 2)
+              )}
+              {nextTask && remainingTasks.length === 0 && (
+                <div className="recommendation-message">
+                  No other eligible tasks right now.
+                </div>
+              )}
+            </div>
+          </section>
+        </>
+      )}
+    </div>
+  );
+}
+
 function AuthScreen({onLogin}) {
   const [mode,setMode]=useState("login"),[name,setName]=useState(""),[email,setEmail]=useState(""),[password,setPassword]=useState("");
   return <div className="auth-screen"><div className="auth-left"><Brand/><div className="auth-copy"><span className="eyebrow">A clearer way to work</span><h1>Let TIM plan your day.</h1><p>Bring your tasks, priorities, and next steps into one clear view.</p><ul><li><CheckCircle2/> See what needs your attention</li><li><GitBranch/> Understand how tasks connect</li><li><Sparkles/> Make progress one step at a time</li></ul></div><div className="auth-foot">TIM · Task Interdependency Mapper</div></div><div className="auth-right"><form className="auth-card" onSubmit={e=>{e.preventDefault();onLogin({name:name||email.split("@")[0]||"Jordan Doe",email:email||"user@tim.app"});}}><span className="eyebrow">{mode==="login"?"Welcome back":"Create your workspace"}</span><h2>{mode==="login"?"Sign in to TIM":"Create an account"}</h2><p>{mode==="login"?"Pick up where you left off.":"Set up your personal planning space."}</p>{mode==="signup"&&<label className="field-label">Full name<input required value={name} onChange={e=>setName(e.target.value)} placeholder="Your name"/></label>}<label className="field-label">Email address<input required type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com"/></label><label className="field-label">Password<input required type="password" minLength="4" value={password} onChange={e=>setPassword(e.target.value)} placeholder="Enter your password"/></label><button className="btn btn-primary auth-submit">{mode==="login"?"Sign in":"Create account"} <ArrowLeft className="arrow-right" size={16}/></button><div className="auth-switch">{mode==="login"?"New to TIM?":"Already have an account?"} <button type="button" onClick={()=>setMode(mode==="login"?"signup":"login")}>{mode==="login"?"Create account":"Sign in"}</button></div><small className="auth-disclaimer">Prototype sign-in only. Connect an authentication service before production use.</small></form></div></div>;
@@ -406,6 +544,7 @@ export default function App() {
   if(!authenticated)return <AuthScreen onLogin={login}/>;
   return <div className="app-shell"><Sidebar page={snapshot?"Profile":page} navigate={navigate} user={user}/><main className="main-content"><Topbar page={snapshot?"Snapshot Viewer":page} navigate={navigate} query={query} setQuery={setQuery}/>
     {page==="Dashboard"&&<Dashboard tasks={filtered} moodsLog={moodsLog} onMoodLog={logMood} onEdit={setEditing} onDelete={remove} onSelect={setSelected} onStatus={status} navigate={navigate}/>}
+    {page==="Recommendations"&&<RecommendationScreen/>}
     {page==="Journal"&&<Journal moodsLog={moodsLog}/>}
     {page==="Full Graph"&&<FullGraph tasks={filtered} onSelect={setSelected} navigate={navigate}/>}
     {page==="Settings"&&<SettingsScreen user={user} setUser={updateUser} notify={notify} onLogout={()=>{setAuthenticated(false);persist("tim_auth",false);}}/>}
