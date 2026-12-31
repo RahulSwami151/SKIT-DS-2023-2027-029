@@ -6,7 +6,7 @@ from typing import Any, Dict, Set
 import networkx as nx
 from sqlalchemy.orm import Session
 
-from .models import Task, TaskDependency
+from .models import JournalEntry, Task, TaskDependency
 from .sor_scoring import calculate_sor_score
 
 
@@ -125,9 +125,45 @@ def export_graph_for_frontend(graph: nx.DiGraph) -> Dict[str, Any]:
             for source, target, attributes in graph.edges(data=True)
         ],
     }
-def build_task_recommendations(session: Session, student_id: int) -> Dict[str, Any]:
+def get_available_capacity(session: Session, student_id: int) -> int:
+    """Get the user's latest 1-5 energy rating as an available capacity value."""
+    check_in = (
+        session.query(JournalEntry)
+        .filter(JournalEntry.user_id == student_id)
+        .order_by(JournalEntry.created_at.desc())
+        .first()
+    )
+    if check_in is None:
+        return 3
+    return max(1, min(5, int(check_in.energy_level)))
+
+
+def estimate_task_effort(task: Dict[str, Any]) -> int:
+    """Estimate task effort on a 1-5 scale from task priority or importance."""
+    priority = task.get("priority")
+    if priority is not None:
+        try:
+            return max(1, min(5, int(priority)))
+        except (TypeError, ValueError):
+            pass
+    return {"High": 5, "Med": 3, "Low": 1}.get(task.get("importance"), 3)
+
+
+def build_task_recommendations(
+    session: Session,
+    student_id: int,
+    available_capacity: float = None,
+) -> Dict[str, Any]:
     graph = build_dependency_graph(session, student_id)
     nodes = export_graph_for_frontend(graph)["nodes"]
+    if available_capacity is None:
+        available_capacity = get_available_capacity(session, student_id)
+    try:
+        capacity = float(available_capacity)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Available capacity must be a number from 1 to 5.") from exc
+    if not 1 <= capacity <= 5:
+        raise ValueError("Available capacity must be from 1 to 5.")
 
     eligible = [
         node
@@ -138,9 +174,21 @@ def build_task_recommendations(session: Session, student_id: int) -> Dict[str, A
             for prerequisite_id in graph.successors(node["id"])
         )
     ]
-    eligible.sort(key=lambda node: (-node["sor_score"], node["id"]))
+    for node in eligible:
+        effort = estimate_task_effort(node)
+        node["estimated_effort"] = effort
+        node["available_capacity"] = capacity
+        node["capacity_fit"] = effort <= capacity
+    eligible.sort(
+        key=lambda node: (
+            not node["capacity_fit"],
+            -node["sor_score"],
+            node["id"],
+        )
+    )
 
     return {
         "next_task": eligible[0] if eligible else None,
         "recommendations": eligible,
+        "available_capacity": capacity,
     }

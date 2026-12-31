@@ -35,6 +35,14 @@ Task records must include importance, deadline, and mood. Existing SQLite databa
 using numeric importance values need to be recreated or migrated to the categorical
 `High`/`Med`/`Low` values before use.
 
+Task recommendations also account for available user capacity. The recommendation
+endpoint accepts `available_capacity` (or `capacity`) on a 1-5 scale. If omitted,
+TIM uses the student's latest journal energy rating and defaults to 3. Task effort
+is estimated from task priority (1-5), falling back to importance. Tasks that fit
+the remaining capacity are ranked ahead of over-capacity work, then sorted by SOR
+score and task ID. Each recommendation reports `estimated_effort`, `capacity_fit`,
+and `available_capacity`.
+
 ## Recommendation interface milestone
 
 The React frontend provides an initial recommendation screen for student `1`. It

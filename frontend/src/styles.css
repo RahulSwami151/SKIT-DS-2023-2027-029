@@ -1528,6 +1528,28 @@ td:first-child {
   display: grid;
   gap: 22px;
 }
+.capacity-panel {
+  display: grid;
+  grid-template-columns: 150px minmax(180px, 1fr);
+  align-items: center;
+  gap: 18px;
+  background: #fff;
+  border: 1px solid #f1e2d5;
+  border-radius: 17px;
+  padding: 16px 20px;
+}
+.capacity-panel div {
+  display: grid;
+  gap: 3px;
+}
+.capacity-panel strong {
+  color: #a94e12;
+  font: 700 20px "Space Grotesk";
+}
+.capacity-panel input {
+  accent-color: #ff7900;
+  width: 100%;
+}
 .recommendation-header {
   display: flex;
   align-items: flex-start;

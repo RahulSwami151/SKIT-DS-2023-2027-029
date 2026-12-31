@@ -6,7 +6,7 @@ Week 3 (final 30%) — FastAPI endpoints exposing dependency detection
 and graph data to the frontend.
 """
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from .database import get_session
@@ -36,8 +36,22 @@ def get_dependency_graph_endpoint(student_id: int, session: Session = Depends(ge
 def get_recommendations_endpoint(
     student_id: int,
     session: Session = Depends(get_session),
+    available_capacity: float = Query(
+        default=None,
+        ge=1,
+        le=5,
+        description="Available user capacity on a 1-5 scale.",
+    ),
+    capacity: float = Query(default=None, ge=1, le=5, include_in_schema=False),
 ):
     try:
-        return build_task_recommendations(session, student_id)
+        selected_capacity = (
+            available_capacity if available_capacity is not None else capacity
+        )
+        return build_task_recommendations(
+            session,
+            student_id,
+            available_capacity=selected_capacity,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

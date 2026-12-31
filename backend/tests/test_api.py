@@ -118,6 +118,49 @@ def test_get_dependency_graph_endpoint():
     assert reading["sor_components"]["feasibility_relief"] == 2
 
 
+def test_recommendations_include_available_capacity():
+    student_id = 92
+    session = TestSession()
+    low_effort = Task(
+        student_id=student_id,
+        title="Low effort task",
+        task_type=TaskType.OTHER,
+        deadline=datetime.utcnow() + timedelta(days=2),
+        status="pending",
+        priority=1,
+        importance="Low",
+        mood="good",
+    )
+    high_effort = Task(
+        student_id=student_id,
+        title="High effort task",
+        task_type=TaskType.PROJECT,
+        deadline=datetime.utcnow() + timedelta(days=2),
+        status="pending",
+        priority=5,
+        importance="High",
+        mood="good",
+    )
+    session.add_all([low_effort, high_effort])
+    session.commit()
+    session.close()
+
+    response = client.get(
+        f"/students/{student_id}/recommendations",
+        params={"available_capacity": 2},
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["available_capacity"] == 2
+    low = next(task for task in data["recommendations"] if task["title"] == "Low effort task")
+    high = next(task for task in data["recommendations"] if task["title"] == "High effort task")
+    assert low["capacity_fit"] is True
+    assert high["capacity_fit"] is False
+    assert low["estimated_effort"] == 1
+    assert high["estimated_effort"] == 5
+
+
 def test_recommendations_exclude_tasks_with_unfinished_prerequisites():
     student_id = 91
     session = TestSession()

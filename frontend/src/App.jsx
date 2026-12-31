@@ -358,6 +358,7 @@ function RecommendationScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
+  const [capacity, setCapacity] = useState(3);
 
   useEffect(() => {
     let cancelled = false;
@@ -367,7 +368,10 @@ function RecommendationScreen() {
       setError("");
 
       try {
-        const response = await fetch("/students/1/recommendations");
+        const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
+        const response = await fetch(
+          `${apiBaseUrl}/students/1/recommendations?available_capacity=${capacity}`
+        );
         if (!response.ok) {
           throw new Error(`Request failed (${response.status})`);
         }
@@ -385,7 +389,7 @@ function RecommendationScreen() {
     return () => {
       cancelled = true;
     };
-  }, [refreshKey]);
+  }, [refreshKey, capacity]);
 
   const renderTask = (task, rank, featured = false) => (
     <article
@@ -412,6 +416,12 @@ function RecommendationScreen() {
             .map(([name, value]) => `${name.replaceAll("_", " ")}: ${value}`)
             .join(" · ")}
         </small>
+        {task.estimated_effort != null && (
+          <small>
+            {task.capacity_fit ? "Fits available capacity" : "Above available capacity"}
+            {" · "}Estimated effort: {task.estimated_effort}/5
+          </small>
+        )}
       </div>
       <div className="recommendation-score">
         <strong>{Number(task.sor_score).toFixed(2)}</strong>
@@ -441,6 +451,22 @@ function RecommendationScreen() {
           Refresh
         </button>
       </header>
+
+      <section className="capacity-panel" aria-label="Available capacity">
+        <div>
+          <span className="eyebrow">Available capacity</span>
+          <strong>{capacity} / 5</strong>
+        </div>
+        <input
+          aria-label="Available user capacity"
+          type="range"
+          min="1"
+          max="5"
+          step="1"
+          value={capacity}
+          onChange={event => setCapacity(Number(event.target.value))}
+        />
+      </section>
 
       {loading && (
         <div className="recommendation-message">Loading recommendations...</div>
