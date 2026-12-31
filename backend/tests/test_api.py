@@ -19,7 +19,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 import networkx as nx
 
-from backend.app.models import Base, Task, TaskDependency, TaskType
+from backend.app.models import Base, Task, TaskDependency, TaskType, User
 from backend.app.main import app
 from backend.app.database import get_session
 from backend.app.graph_builder import (
@@ -58,6 +58,64 @@ def test_dashboard_is_served_by_app():
         assert response.status_code == 200
         assert response.headers["content-type"].startswith("text/html")
         assert "Task Dependency Graph" in response.text
+
+
+def test_journal_entries_save_check_in_and_are_scoped_to_student():
+    session = TestSession()
+    session.add_all([
+        User(id=201, name="Journal User", email="journal-user@example.com", password_hash="test"),
+        User(id=202, name="Other User", email="other-user@example.com", password_hash="test"),
+    ])
+    session.commit()
+    session.close()
+
+    create_response = client.post(
+        "/students/201/journal-entries",
+        json={
+            "title": "A calmer day",
+            "note": "I made progress on one small task.",
+            "mood_rating": 4,
+            "stress_level": 2,
+            "energy_level": 3,
+        },
+    )
+
+    assert create_response.status_code == 201
+    created = create_response.json()
+    assert created["user_id"] == 201
+    assert created["title"] == "A calmer day"
+    assert created["mood_rating"] == 4
+    assert created["stress_level"] == 2
+    assert created["energy_level"] == 3
+
+    own_entries = client.get("/students/201/journal-entries")
+    other_entries = client.get("/students/202/journal-entries")
+    assert own_entries.status_code == 200
+    assert [entry["id"] for entry in own_entries.json()] == [created["id"]]
+    assert other_entries.status_code == 200
+    assert other_entries.json() == []
+
+
+def test_journal_entry_rejects_out_of_range_ratings():
+    session = TestSession()
+    session.add(
+        User(id=203, name="Rating User", email="rating-user@example.com", password_hash="test")
+    )
+    session.commit()
+    session.close()
+
+    response = client.post(
+        "/students/203/journal-entries",
+        json={
+            "title": "Invalid rating",
+            "note": "This request should fail.",
+            "mood_rating": 6,
+            "stress_level": 2,
+            "energy_level": 3,
+        },
+    )
+
+    assert response.status_code == 422
 
 
 def seed_tasks():

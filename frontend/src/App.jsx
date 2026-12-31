@@ -21,6 +21,13 @@ const moods = [
 const dateLabel = () => new Intl.DateTimeFormat("en-GB", {
   weekday: "short", day: "2-digit", month: "short", year: "numeric"
 }).format(new Date());
+const STUDENT_ID = 1;
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
+const journalPrompts = [
+  "What felt manageable or meaningful today?",
+  "What has been taking the most energy, and what support would help?",
+  "What is one small thing you want to make space for tomorrow?"
+];
 
 function load(key, fallback) {
   try { const value = localStorage.getItem(key); return value ? JSON.parse(value) : fallback; }
@@ -164,15 +171,132 @@ function Dashboard({tasks,moodsLog,onMoodLog,onEdit,onDelete,onSelect,onStatus,n
   </div>;
 }
 
-function Journal({moodsLog}) {
+function Journal({moodsLog, user, notify}) {
   const [mood,setMood]=useState(4),[stress,setStress]=useState(2),[energy,setEnergy]=useState(5),[quick,setQuick]=useState(""),[title,setTitle]=useState(""),[reflection,setReflection]=useState("");
-  const [entries,setEntries]=useState(load("tim_entries",[]));
-  const save=()=>{if(!title.trim()&&!reflection.trim()&&!quick.trim())return;const next=[{id:Date.now(),title:title||"Daily reflection",reflection:reflection||quick,date:dateLabel()},...entries];setEntries(next);persist("tim_entries",next);setTitle("");setReflection("");setQuick("");};
-  const rating=(label,value,setValue,low,high)=><div className="rating-row"><div><strong>{label}</strong><small>{low}, 5={high}</small></div><div className="rating-buttons">{[1,2,3,4,5].map(n=><button key={n} className={value===n?"selected":""} onClick={()=>setValue(n)}>{n}</button>)}</div><span className="selected-label">Selected: {value}</span></div>;
-  return <div className="page-content journal-screen"><section className="panel checkin-panel"><SectionHeading title="Daily Check-In" subtitle="Daily state & reflection logging"/><div className="checkin-ratings">{rating("MOOD",mood,setMood,"1=Low","5=High")}{rating("STRESS",stress,setStress,"1=Calm","5=High")}{rating("ENERGY",energy,setEnergy,"1=Low","5=Vitality")}</div><div className="quick-row"><input value={quick} onChange={e=>setQuick(e.target.value)} placeholder="Quick notes or reflection context..."/><button className="btn btn-primary" onClick={()=>{setTitle("Daily check-in");setReflection(`Mood ${mood}/5 · Stress ${stress}/5 · Energy ${energy}/5. ${quick}`);}}>Use in diary</button></div></section>
-    <section className="panel diary-panel"><SectionHeading title="Diary & Reflection" subtitle="Freeform entry, personal notes and thoughts"/><label className="field-label">Title<input value={title} onChange={e=>setTitle(e.target.value)} placeholder="Title of today's entry..."/></label><label className="field-label">Reflection<textarea value={reflection} onChange={e=>setReflection(e.target.value)} placeholder="Write about your day, thoughts, or reflections..."/></label><div className="form-footer"><span>Drafts are stored in this browser.</span><button className="btn btn-primary" onClick={save}><Save size={15}/> Save Entry</button></div></section>
-    <section className="panel saved-entries"><SectionHeading title="Previous reflections" subtitle="Your saved journal entries"/>{entries.length?entries.map(e=><article key={e.id} className="entry-card"><time>{e.date}</time><h3>{e.title}</h3><p>{e.reflection}</p></article>):<div className="empty-state">Your saved reflections will appear here.</div>}</section>
-    <section className="panel recent-panel"><SectionHeading title="Recent mood check-ins" subtitle="A simple record of how you have been feeling"/>{moodsLog.map(m=><div className="recent-row" key={m.id}><i/><strong>{m.mood}</strong><span>{m.note}</span><time>{m.time}</time></div>)}</section>
+  const [entries,setEntries]=useState([]);
+  const [legacyEntries]=useState(() => load("tim_entries", []));
+  const [loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[error,setError]=useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadEntries() {
+      setLoading(true);
+      setError("");
+      try {
+        const response = await fetch(`${API_BASE_URL}/students/${STUDENT_ID}/journal-entries`);
+        if (!response.ok) throw new Error(`Could not load journal entries (${response.status}).`);
+        const result = await response.json();
+        if (!cancelled) setEntries(result);
+      } catch (requestError) {
+        if (!cancelled) setError(requestError.message);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+
+    loadEntries();
+    return () => { cancelled = true; };
+  }, []);
+
+  const save = async event => {
+    event.preventDefault();
+    const note = reflection.trim() || quick.trim();
+    if (!note || saving) return;
+
+    setSaving(true);
+    setError("");
+    try {
+      const response = await fetch(`${API_BASE_URL}/students/${STUDENT_ID}/journal-entries`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: title.trim() || "Daily reflection",
+          note,
+          mood_rating: mood,
+          stress_level: stress,
+          energy_level: energy
+        })
+      });
+      if (!response.ok) throw new Error(`Could not save journal entry (${response.status}).`);
+      const entry = await response.json();
+      setEntries(current => [entry, ...current]);
+      setTitle("");
+      setReflection("");
+      setQuick("");
+      notify("Journal entry saved to your profile.");
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const usePrompt = prompt => {
+    setTitle(current => current || "Guided reflection");
+    setReflection(current => current ? `${current}\n\n${prompt}\n` : `${prompt}\n`);
+  };
+  const useCheckIn = () => {
+    setTitle(current => current || "Daily check-in");
+    setReflection(current => [
+      current.trim(),
+      `Mood ${mood}/5 · Stress ${stress}/5 · Energy ${energy}/5`,
+      quick.trim() && `Quick note: ${quick.trim()}`
+    ].filter(Boolean).join("\n\n"));
+  };
+  const rating=(label,value,setValue,low,high)=><div className="rating-row"><div><strong>{label}</strong><small>{low}, 5={high}</small></div><div className="rating-buttons">{[1,2,3,4,5].map(n=><button type="button" key={n} aria-pressed={value===n} className={value===n?"selected":""} onClick={()=>setValue(n)}>{n}</button>)}</div><span className="selected-label">Selected: {value}</span></div>;
+  const recentEntries = entries.slice(0, 7);
+  const average = key => recentEntries.length
+    ? (recentEntries.reduce((total, entry) => total + entry[key], 0) / recentEntries.length).toFixed(1)
+    : null;
+  const insight = recentEntries.length === 0
+    ? "Save a check-in to start noticing your personal patterns."
+    : Number(average("stress_level")) >= 4
+      ? "Your recent check-ins show higher stress. Consider choosing one small priority or reaching out for support."
+      : Number(average("energy_level")) <= 2
+        ? "Your recent check-ins show lower energy. Give yourself room to choose a manageable next step."
+        : "Keep noticing what supports your mood and energy; small patterns can help shape a gentler plan.";
+  const entryDate = entry => entry.created_at
+    ? new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "2-digit", month: "short", year: "numeric" }).format(new Date(entry.created_at))
+    : entry.date;
+
+  return <div className="page-content journal-screen">
+    <section className="panel journal-context">
+      <div><span className="eyebrow">PERSONAL JOURNAL</span><h2>Make room for how you’re doing, {user.name || "there"}.</h2><p>Your check-ins and reflections are saved with your workspace profile.</p></div>
+      <span className="journal-entry-count">{entries.length} {entries.length === 1 ? "entry" : "entries"}</span>
+    </section>
+    <section className="panel checkin-panel">
+      <SectionHeading title="Daily Check-In" subtitle="A quick snapshot of your mood, stress, and energy"/>
+      <div className="checkin-ratings">{rating("MOOD",mood,setMood,"1=Low","5=High")}{rating("STRESS",stress,setStress,"1=Calm","5=High")}{rating("ENERGY",energy,setEnergy,"1=Low","5=Vitality")}</div>
+      <div className="quick-row"><input value={quick} onChange={e=>setQuick(e.target.value)} placeholder="Anything you want to remember about today?"/><button type="button" className="btn btn-primary" onClick={useCheckIn}>Use check-in in diary</button></div>
+    </section>
+    <section className="panel prompt-panel">
+      <SectionHeading title="Need a place to start?" subtitle="Choose a gentle prompt, or write whatever feels useful"/>
+      <div className="journal-prompts">{journalPrompts.map(prompt=><button type="button" key={prompt} className="journal-prompt" onClick={()=>usePrompt(prompt)}><Sparkles size={15}/>{prompt}</button>)}</div>
+    </section>
+    <form className="panel diary-panel" onSubmit={save}>
+      <SectionHeading title="Diary & Reflection" subtitle="Your words stay connected to your check-in"/>
+      <label className="field-label">Title<input value={title} onChange={e=>setTitle(e.target.value)} maxLength={255} placeholder="Title of today's entry..."/></label>
+      <label className="field-label">Reflection<textarea value={reflection} onChange={e=>setReflection(e.target.value)} maxLength={5000} placeholder="Write about your day, thoughts, or reflections..."/></label>
+      {error && <div className="journal-error" role="alert">{error}</div>}
+      <div className="form-footer"><span>Saved to the profile configured for this prototype.</span><button className="btn btn-primary" disabled={saving || !(reflection.trim() || quick.trim())}><Save size={15}/>{saving ? "Saving..." : "Save Entry"}</button></div>
+    </form>
+    <section className="panel journal-insights">
+      <SectionHeading title="Your recent patterns" subtitle={`Based on your latest ${Math.min(entries.length, 7)} journal ${entries.length === 1 ? "entry" : "entries"}`}/>
+      <div className="journal-insight-grid">
+        {[["MOOD",average("mood_rating")],["STRESS",average("stress_level")],["ENERGY",average("energy_level")]].map(([label,value])=><div className="journal-insight-stat" key={label}><span>{label} · AVG</span><strong>{value || "—"}<small>/ 5</small></strong></div>)}
+      </div>
+      <p className="journal-insight-note">{insight}</p>
+    </section>
+    <section className="panel saved-entries">
+      <SectionHeading title="Previous reflections" subtitle="Your saved journal entries"/>
+      {loading ? <div className="empty-state">Loading your journal...</div>
+        : error && entries.length === 0 ? <div className="empty-state">Journal entries could not be loaded. {error}</div>
+          : entries.length ? entries.map(entry=><article key={entry.id} className="entry-card"><time>{entryDate(entry)}</time><h3>{entry.title || "Daily reflection"}</h3><p>{entry.note}</p><div className="entry-ratings"><span>Mood {entry.mood_rating}/5</span><span>Stress {entry.stress_level}/5</span><span>Energy {entry.energy_level}/5</span></div></article>)
+            : <div className="empty-state">Your saved reflections will appear here.</div>}
+      {legacyEntries.length > 0 && <div className="legacy-entries"><h3>Older entries saved on this device</h3>{legacyEntries.map(entry=><article key={entry.id} className="entry-card"><time>{entry.date}</time><h3>{entry.title || "Daily reflection"}</h3><p>{entry.reflection}</p><small>Device-only entry; not included in profile insights.</small></article>)}</div>}
+    </section>
+    {moodsLog.length > 0 && <section className="panel recent-panel"><SectionHeading title="Recent mood check-ins" subtitle="Quick check-ins from your dashboard"/>{moodsLog.slice(-3).reverse().map(m=><div className="recent-row" key={m.id}><i/><strong>{m.mood}</strong><span>{m.note}</span><time>{m.time}</time></div>)}</section>}
   </div>;
 }
 
@@ -368,9 +492,8 @@ function RecommendationScreen() {
       setError("");
 
       try {
-        const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
         const response = await fetch(
-          `${apiBaseUrl}/students/1/recommendations?available_capacity=${capacity}`
+          `${API_BASE_URL}/students/${STUDENT_ID}/recommendations?available_capacity=${capacity}`
         );
         if (!response.ok) {
           throw new Error(`Request failed (${response.status})`);
@@ -571,7 +694,7 @@ export default function App() {
   return <div className="app-shell"><Sidebar page={snapshot?"Profile":page} navigate={navigate} user={user}/><main className="main-content"><Topbar page={snapshot?"Snapshot Viewer":page} navigate={navigate} query={query} setQuery={setQuery}/>
     {page==="Dashboard"&&<Dashboard tasks={filtered} moodsLog={moodsLog} onMoodLog={logMood} onEdit={setEditing} onDelete={remove} onSelect={setSelected} onStatus={status} navigate={navigate}/>}
     {page==="Recommendations"&&<RecommendationScreen/>}
-    {page==="Journal"&&<Journal moodsLog={moodsLog}/>}
+    {page==="Journal"&&<Journal moodsLog={moodsLog} user={user} notify={notify}/>}
     {page==="Full Graph"&&<FullGraph tasks={filtered} onSelect={setSelected} navigate={navigate}/>}
     {page==="Settings"&&<SettingsScreen user={user} setUser={updateUser} notify={notify} onLogout={()=>{setAuthenticated(false);persist("tim_auth",false);}}/>}
     {page==="Profile"&&!snapshot&&<ProfileScreen user={user} tasks={tasks} snapshots={snapshots} setSnapshots={updateSnapshots} onView={setSnapshot} onToast={notify}/>}

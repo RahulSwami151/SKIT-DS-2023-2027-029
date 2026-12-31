@@ -89,12 +89,16 @@ TIM is a task and dependency management web application designed to help users o
 
 ### 4. Daily Check-Ins, Mood Logging & Journal
 - **Dashboard Quick Mood Logger:** Allows users to log their current mental/energy state (`Focused / Good`, `High Energy`, `Neutral`, `Fatigued`, `Overwhelmed`) with timestamped reflection notes.
-- **Dedicated Journal & Reflection View:** Features a 1–5 rating tracker for **Mood**, **Stress**, and **Energy**, quick-fill diary templates, and persistent reflection entries.
+- **Dedicated Journal & Reflection View:** Features a 1–5 rating tracker for **Mood**, **Stress**, and **Energy**, guided reflection prompts, and an editable diary entry.
+- **Profile-Linked Journal Persistence:** Journal entries and check-in ratings are saved to the backend under the configured student profile and loaded as a user-scoped entry history.
+- **Reflection Insights:** Shows recent mood, stress, and energy averages with supportive, non-clinical observations based on the latest seven entries.
 
 ### 5. User Profile, Settings & Local Persistence
 - **Account & Preferences Management:** Users can update profile details (name, email, workspace handle), toggle notification/reminder preferences, and manage active sessions.
-- **Client-Side State Persistence:** Integrated `localStorage` synchronization for tasks, mood logs, journal entries, graph snapshots, and authentication state so data persists across page reloads during prototyping.
+- **Client-Side State Persistence:** Integrated `localStorage` synchronization for tasks, dashboard mood logs, graph snapshots, and authentication state so data persists across page reloads during prototyping. New journal entries are stored through the user-scoped backend API; older device-only entries remain visible but are not included in profile insights.
 - **Prototype Authentication UI:** Built a split-screen Sign In / Sign Up flow ready for backend authentication integration.
+
+The journal API is available at `GET` and `POST /students/{student_id}/journal-entries`. The current prototype uses student profile `1` for the journal and recommendation screens; that profile must exist in the database. The prototype authentication flow is not connected to backend authentication yet. Existing SQLite databases are upgraded on startup to add the optional journal-entry title column.
 
 ---
 

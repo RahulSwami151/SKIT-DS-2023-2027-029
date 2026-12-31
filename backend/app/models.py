@@ -111,6 +111,7 @@ class JournalEntry(Base):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    title = Column(String(255), nullable=True)
     mood_rating = Column(SmallInteger, nullable=False)
     stress_level = Column(SmallInteger, nullable=False)
     energy_level = Column(SmallInteger, nullable=False)
