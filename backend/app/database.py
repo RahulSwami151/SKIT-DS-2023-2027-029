@@ -1,6 +1,6 @@
 """Database connection and session management."""
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, inspect
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 
@@ -26,6 +26,14 @@ def _enable_sqlite_foreign_keys(dbapi_connection, connection_record):
 
 def init_db():
     Base.metadata.create_all(bind=engine)
+    journal_columns = {
+        column["name"] for column in inspect(engine).get_columns("journal_entries")
+    }
+    if "title" not in journal_columns:
+        with engine.begin() as connection:
+            connection.exec_driver_sql(
+                "ALTER TABLE journal_entries ADD COLUMN title VARCHAR(255)"
+            )
 
 
 def get_session():
